@@ -5,13 +5,13 @@
 # replayed on the image's 3.11 without risking unresolvable pins. Test-only
 # packages live in requirements-dev.txt and never enter the image.
 requests==2.34.2
-pyyaml==6.0.3
+pyyaml==6.0.4
 ecdsa==0.19.2
 aiohttp==3.14.5
 
 # Monitoring Dashboard
-fastapi==0.141.1
-uvicorn[standard]==0.52.4
-httpx==0.28.1
-PyJWT==2.14.0
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
+httpx==0.29.0
+PyJWT==2.15.1
 cachetools==7.1.8
