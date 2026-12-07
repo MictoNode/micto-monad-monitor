@@ -1517,10 +1517,19 @@
       fetchValidators();
     }
 
-    async function apiFetch(path) {
-      const r = await fetch(API + path);
-      if (r.status === 401) { logout(); throw new Error('unauth'); }
-      return r;
+    async function apiJson(path) {
+      // Bound every API call: a hung Prometheus request must surface as the
+      // chart's error state, not leave the whole page on "Waiting for data…".
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 15000);
+      try {
+        const r = await fetch(API + path, { signal: ctrl.signal });
+        if (r.status === 401) { logout(); throw new Error('unauth'); }
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return await r.json();
+      } finally {
+        clearTimeout(timer);
+      }
     }
 
     /* ──────────────────────────────────────────────────────
@@ -1528,8 +1537,7 @@
     ────────────────────────────────────────────────────── */
     async function fetchValidators() {
       try {
-        const r = await apiFetch('/api/validators');
-        validators = await r.json();
+        validators = await apiJson('/api/validators');
         renderTabs();
         if (validators.length > 0) selectValidator(validators[0].name);
         startPolling();
@@ -1581,8 +1589,7 @@
     ────────────────────────────────────────────────────── */
     async function fetchOverview() {
       try {
-        const r = await apiFetch('/api/overview');
-        const data = await r.json();
+        const data = await apiJson('/api/overview');
         renderOverview(data[activeValidator] || {});
       } catch (e) { if (e.message !== 'unauth') console.error(e); }
     }
@@ -1712,8 +1719,7 @@
 
       const keys = def.keys;
       const fetches = keys.map(key =>
-        apiFetch('/api/chart/' + enc + '/' + key + '?range=' + (range || '1h'))
-          .then(r => r.json())
+        apiJson('/api/chart/' + enc + '/' + key + '?range=' + (range || '1h'))
           .then(d => d.series || [])
           .catch(() => null)
       );
@@ -1746,8 +1752,7 @@
       // For multi-result charts, we may need to rebuild datasets dynamically
       const keys = def.keys;
       const fetches = keys.map(key =>
-        apiFetch('/api/chart/' + enc + '/' + key + '?range=' + (range || '1h'))
-          .then(r => r.json())
+        apiJson('/api/chart/' + enc + '/' + key + '?range=' + (range || '1h'))
           .then(d => d.series || [])
           .catch(() => null)
       );
@@ -1854,8 +1859,9 @@
       if (isHidden || refreshing) return;
       refreshing = true;
       try {
-        await fetchOverview();
-        await updateCharts();
+        // Do not let a slow overview call hold back every chart; both write to
+        // different DOM areas and each has its own error handling.
+        await Promise.all([fetchOverview(), updateCharts()]);
       } finally {
         refreshing = false;
       }

@@ -389,6 +389,107 @@ class TestRangeCache:
         assert r.headers.get("cache-control") == "no-cache"
 
 
+class TestOverviewResilience:
+    """The overview endpoint must not serialize Prometheus queries."""
+
+    def test_overview_queries_run_concurrently(self, monkeypatch):
+        import asyncio
+        import time
+        from fastapi.testclient import TestClient
+        from monad_monitor.api_server import create_app, PrometheusClient, OVERVIEW_QUERIES
+
+        state = {"active": 0, "max": 0}
+
+        async def fake_query(self, promql):
+            state["active"] += 1
+            state["max"] = max(state["max"], state["active"])
+            await asyncio.sleep(0.1)
+            state["active"] -= 1
+            return [{"labels": {}, "value": 1.0}]
+
+        monkeypatch.setattr(PrometheusClient, "query", fake_query)
+        app = create_app(
+            password="testpass",
+            jwt_secret="secret",
+            prometheus_url="http://localhost:9090",
+            validators_config=[{"name": "TestVal", "host": "1.2.3.4", "network": "testnet"}],
+        )
+        client = TestClient(app)
+        token = client.post("/api/auth/login", json={"password": "testpass"}).json()["access_token"]
+
+        started = time.perf_counter()
+        response = client.get("/api/overview", headers={"Authorization": f"Bearer {token}"})
+        elapsed = time.perf_counter() - started
+
+        assert response.status_code == 200
+        metrics = response.json()["TestVal"]
+        assert set(metrics) == set(OVERVIEW_QUERIES)
+        assert all(value == 1.0 for value in metrics.values())
+        assert state["max"] >= 2, "overview queries ran sequentially"
+        # 10 queries x 0.1 s sequentially would take >= 1 s.
+        assert elapsed < 0.6
+
+    def test_prometheus_client_fails_fast(self):
+        import asyncio
+        from monad_monitor.api_server import PrometheusClient
+
+        async def check():
+            p = PrometheusClient("http://prometheus:9090")
+            client = await p._get_client()
+            try:
+                assert client.timeout.connect == 3.0
+                assert client.timeout.read == 10.0
+            finally:
+                await p.close()
+
+        asyncio.run(check())
+
+
+class TestPrometheusFailure:
+    """A Prometheus outage is an error, not an empty chart series."""
+
+    def test_query_range_returns_none_on_transport_error(self):
+        import asyncio
+        import httpx
+        from monad_monitor.api_server import PrometheusClient
+
+        class FailingClient:
+            is_closed = False
+
+            async def get(self, *args, **kwargs):
+                raise httpx.ConnectError("prometheus unreachable")
+
+        p = PrometheusClient("http://prometheus:9090")
+        p._client = FailingClient()
+
+        assert asyncio.run(p.query_range("up")) is None
+
+    def test_chart_returns_503_when_prometheus_unavailable(self, monkeypatch):
+        from fastapi.testclient import TestClient
+        from monad_monitor.api_server import create_app, PrometheusClient
+
+        async def unavailable(self, promql, range_param="1h"):
+            return None
+
+        monkeypatch.setattr(PrometheusClient, "query_range", unavailable)
+        app = create_app(
+            password="testpass",
+            jwt_secret="secret",
+            prometheus_url="http://localhost:9090",
+            validators_config=[{"name": "TestVal", "host": "1.2.3.4", "network": "testnet"}],
+        )
+        client = TestClient(app)
+        token = client.post("/api/auth/login", json={"password": "testpass"}).json()["access_token"]
+
+        response = client.get(
+            "/api/chart/TestVal/block_height",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+        assert response.status_code == 503
+        assert "Prometheus unavailable" in response.json()["detail"]
+
+
 class _FakeResponse:
     def __init__(self, data):
         self._data = data
@@ -505,8 +606,14 @@ class TestValidatorAllowList:
         login = client.post("/api/auth/login", json={"password": "testpass"})
         return {"Authorization": f"Bearer {login.json()['access_token']}"}
 
-    def test_configured_validator_is_accepted(self):
-        """An empty series is still a successful query (Prometheus may be down)."""
+    def test_configured_validator_is_accepted(self, monkeypatch):
+        """A configured validator passes the allow-list even with an empty series."""
+        from monad_monitor.api_server import PrometheusClient
+
+        async def empty(self, promql, range_param="1h"):
+            return []
+
+        monkeypatch.setattr(PrometheusClient, "query_range", empty)
         client = _make_client()
 
         response = client.get(

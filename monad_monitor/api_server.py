@@ -1,4 +1,5 @@
 """FastAPI backend for monitoring dashboard."""
+import asyncio
 import hmac
 import math
 import threading
@@ -290,7 +291,12 @@ class PrometheusClient:
 
     async def _get_client(self) -> httpx.AsyncClient:
         if self._client is None or self._client.is_closed:
-            self._client = httpx.AsyncClient(timeout=30.0)
+            # Fail fast when Prometheus is unreachable: the dashboard runs on a
+            # 30 s poll, so a hung connect must not keep every chart in the
+            # "Waiting for data" state (2026-12-07 incident).
+            self._client = httpx.AsyncClient(
+                timeout=httpx.Timeout(10.0, connect=3.0)
+            )
         return self._client
 
     async def query(self, promql: str) -> list[dict]:
@@ -322,7 +328,7 @@ class PrometheusClient:
         self.cache[cache_key] = results
         return results
 
-    async def query_range(self, promql: str, range_param: str = "1h") -> list[dict]:
+    async def query_range(self, promql: str, range_param: str = "1h") -> list[dict] | None:
         start_seconds, step = _resolve_range(range_param)
         client = await self._get_client()
         now_ts = time.time()
@@ -345,10 +351,12 @@ class PrometheusClient:
             resp.raise_for_status()
             data = resp.json()
         except (httpx.HTTPError, Exception):
-            return []
+            # None = Prometheus could not be queried; [] = queried successfully
+            # but the series is empty. The dashboard renders these differently.
+            return None
 
         if data.get("status") != "success":
-            return []
+            return None
 
         results = []
         for r in data.get("data", {}).get("result", []):
@@ -375,7 +383,8 @@ class PrometheusClient:
 
     async def close(self):
         if self._client and not self._client.is_closed:
-            await self._client.close()
+            # httpx >= 0.28 exposes aclose(); the old close() alias is gone.
+            await self._client.aclose()
 
 
 def create_app(
@@ -511,19 +520,23 @@ def create_app(
 
     @app.get("/api/overview")
     async def get_overview(user: dict = Depends(_get_current_user)):
-        result = {}
-        for v in validators_config:
-            name = v.get("name", "")
-            metrics = {}
-            for key, query_tpl in OVERVIEW_QUERIES.items():
-                query = query_tpl.format(name=name)
-                results = await prom.query(query)
-                if results:
-                    metrics[key] = results[0]["value"]
-                else:
-                    metrics[key] = None
-            result[name] = metrics
-        return result
+        async def validator_metrics(name: str) -> tuple[str, dict]:
+            # Run the overview queries concurrently. Sequential awaits made one
+            # slow/unreachable Prometheus query delay every other stat *and*
+            # blocked the chart requests that wait for this endpoint.
+            items = list(OVERVIEW_QUERIES.items())
+            results = await asyncio.gather(
+                *(prom.query(tpl.format(name=name)) for _, tpl in items)
+            )
+            return name, {
+                key: (query_result[0]["value"] if query_result else None)
+                for (key, _), query_result in zip(items, results)
+            }
+
+        pairs = await asyncio.gather(
+            *(validator_metrics(v.get("name", "")) for v in validators_config)
+        )
+        return dict(pairs)
 
     @app.get("/api/metrics/{validator_name}")
     async def get_metrics(validator_name: str, user: dict = Depends(_get_current_user)):
@@ -551,6 +564,9 @@ def create_app(
             raise HTTPException(status_code=404, detail=f"Unknown metric: {metric_key}")
         query = query_tpl.format(name=validator_name)
         results = await prom.query_range(query, range_param=range)
+        if results is None:
+            # Do not disguise a Prometheus outage as "this metric has no data".
+            raise HTTPException(status_code=503, detail="Prometheus unavailable")
         return {"metric": metric_key, "validator": validator_name, "series": results}
 
     @app.get("/")
