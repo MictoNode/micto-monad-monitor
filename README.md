@@ -650,6 +650,33 @@ docker volume ls | grep monitor-state
 docker run --rm -v monitor-state:/data alpine ls -la /data
 ```
 
+### Metrics dashboard stuck on "Waiting for data…"
+
+`Waiting for data…` means the browser's API request never completed; it is not
+the same as a metric being absent (`No data in this range…`). The API container
+must reach Prometheus at `prometheus:9090` on the Compose network.
+
+If you hardened the host firewall with a `DOCKER-USER` rule, that rule also
+applies to container-to-container traffic. Allow the Compose subnet **before**
+any DROP on 9090:
+
+```bash
+NET=$(docker network inspect micto-monad-monitor_default \
+  --format '{{(index .IPAM.Config 0).Subnet}}')
+sudo iptables -I DOCKER-USER 1 -s "$NET" -d "$NET" -p tcp --dport 9090 -j ACCEPT
+```
+
+Test from the monitor container:
+
+```bash
+docker exec monad-validator-monitor python -c \
+  "import urllib.request; print(urllib.request.urlopen('http://prometheus:9090/-/healthy', timeout=5).status)"
+```
+
+Make the rule persistent after Docker starts (a systemd oneshot unit or
+`netfilter-persistent`). Keeping an external DROP on 9090 is still safe — the
+ACCEPT only scopes the Compose subnet.
+
 ---
 
 ## Files
