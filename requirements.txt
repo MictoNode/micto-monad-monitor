@@ -14,4 +14,4 @@ fastapi==0.141.1
 uvicorn[standard]==0.52.4
 httpx==0.28.1
 PyJWT==2.14.0
-cachetools==7.1.8
+cachetools==8.0.5
