@@ -60,3 +60,6 @@ updates:
           - "*"
         update-types:
           - "major"
+
+# Re-check requested 2026-12-07: dependency baseline updated (Python 3.15,
+# pip minor/patch group merged, cachetools 8.0.5).
