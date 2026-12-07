@@ -1,6 +1,6 @@
 # Monad Validator Monitor
 
-[![Version](https://img.shields.io/badge/version-1.9.0-8B5CF6?style=flat-square)](https://github.com/MictoNode/micto-monad-monitor)
+[![Version](https://img.shields.io/badge/version-1.10.0-8B5CF6?style=flat-square)](https://github.com/MictoNode/micto-monad-monitor)
 [![Python](https://img.shields.io/badge/python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)](https://python.org)
 [![Docker](https://img.shields.io/badge/docker-ready-2496ED?style=flat-square&logo=docker&logoColor=white)](https://docker.com)
 [![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
@@ -728,7 +728,7 @@ UptimeRobot, an orchestrator) at `/health` and it means what it says:
   "freshness": "ok",                // ok | stale | unknown
   "check_age_seconds": 0.8,         // seconds since the last check
   "uptime_seconds": 3600.5,
-  "version": "v1.9.0",
+  "version": "v1.10.0",
   "validators": { "...": {} },
   "alerts": {                       // per-channel delivery counters
     "telegram": {"sent": 12, "failed": 0, "consecutive_failures": 0},
@@ -851,6 +851,14 @@ validators:
 **What does *not* change:** the TrieDB + NVMe SMART collector script (`scripts/triedb-collector.sh` → node_exporter text-file metrics on `:9100`) stays in use — it carries the fast/slow/free tier breakdown and NVMe wear/temperature.
 
 ### Version-Specific Steps
+
+#### v1.10.0 — dashboard resilience
+
+- **Prometheus outages no longer hang the dashboard.** API calls fail fast (3 s connect / 10 s read) and chart requests return `503`; the UI shows `Could not load data…` instead of staying on `Waiting for data…` or claiming the metric is absent.
+- **Faster overview:** the 10 overview queries and the overview/chart refresh run in parallel.
+- **Troubleshooting:** README now documents the `DOCKER-USER` 9090 caveat for container-to-container traffic.
+- **Dependabot** added for pip, Docker and GitHub Actions (grouped minor/patch PRs).
+- **No config change required.**
 
 #### v1.9.0 — node metrics, alert accuracy, healthcheck
 
