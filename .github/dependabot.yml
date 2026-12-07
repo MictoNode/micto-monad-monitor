@@ -1,13 +1,13 @@
 version: 2
 updates:
   # Runtime + test pins (requirements.txt / requirements-dev.txt).
-  # Minor and patch bumps arrive as one grouped PR; majors stay separate so a
-  # breaking upgrade is reviewed on its own.
+  # Minor/patch and major bumps each arrive as one grouped PR (two at most),
+  # and the limit keeps only one open at a time so branches cannot pile up.
   - package-ecosystem: "pip"
     directory: "/"
     schedule:
       interval: "weekly"
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 1
     groups:
       python-minor-patch:
         patterns:
@@ -15,13 +15,20 @@ updates:
         update-types:
           - "minor"
           - "patch"
+      python-major:
+        patterns:
+          - "*"
+        update-types:
+          - "major"
 
   # Base image (Dockerfile) and pinned images in docker-compose.yaml.
+  # A Python/Debian tag jump lands here as one PR; review it with the suite and
+  # a smoke run before merging.
   - package-ecosystem: "docker"
     directory: "/"
     schedule:
       interval: "weekly"
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 1
     groups:
       docker-minor-patch:
         patterns:
@@ -29,13 +36,18 @@ updates:
         update-types:
           - "minor"
           - "patch"
+      docker-major:
+        patterns:
+          - "*"
+        update-types:
+          - "major"
 
-  # Workflow actions.
+  # Workflow actions (grouped by update type, same rationale).
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 1
     groups:
       actions-minor-patch:
         patterns:
@@ -43,3 +55,8 @@ updates:
         update-types:
           - "minor"
           - "patch"
+      actions-major:
+        patterns:
+          - "*"
+        update-types:
+          - "major"

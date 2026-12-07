@@ -2,7 +2,7 @@
 #
 # Pinned to the versions the suite runs against. Transitive packages are left
 # floating on purpose: a lock generated on the dev interpreter (3.12) cannot be
-# replayed on the image's 3.11 without risking unresolvable pins. Test-only
+# replayed on the image's 3.15 without risking unresolvable pins. Test-only
 # packages live in requirements-dev.txt and never enter the image.
 requests==2.34.2
 pyyaml==6.0.3

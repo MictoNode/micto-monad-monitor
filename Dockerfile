@@ -1,8 +1,8 @@
-# Pinned to the bookworm variant: the floating python:3.11-slim tag can silently
+# Pinned to the bookworm variant: the floating python:3.15-slim tag can silently
 # move to a newer Debian release (trixie), changing libc/apt behaviour. The
 # Python patch version still floats on purpose so security updates arrive
-# without a release here.
-FROM python:3.11-slim-bookworm
+# without a release here. CI runs the same 3.15 minor (tests.yml).
+FROM python:3.15-slim-bookworm
 
 # tzdata: Debian slim has no IANA timezone database; without it glibc cannot
 # resolve the container TZ env (e.g. Europe/Istanbul) and silently falls back
