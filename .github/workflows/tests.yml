@@ -13,7 +13,7 @@ jobs:
 
       # Same Python minor as the runtime image, so a pin that only resolves on
       # the dev interpreter cannot slip through.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
