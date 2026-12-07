@@ -21,6 +21,14 @@ monad_statesync_syncing 0
 """
 
 
+# A partial scrape can return peers/height while the cumulative commit counter
+# is missing (observed while node services restarted on 2026-12-06).
+PARTIAL_METRICS = """
+monad_execution_ledger_block_num 0
+monad_peer_disc_num_peers 2
+"""
+
+
 class TestValidatorHealthChecker:
     """Test cases for ValidatorHealthChecker"""
 
@@ -98,6 +106,35 @@ class TestValidatorHealthChecker:
             health_status_2, commits_2, _, _, _ = checker.check(last_block_commits=commits_1)
             assert health_status_2.is_healthy is False
             assert "stopped producing" in health_status_2.message.lower()
+
+    def test_check_flags_missing_block_commits_as_unhealthy(self, sample_validator_config):
+        """A scrape without the commit counter must never look healthy."""
+        with responses.RequestsMock() as rsps:
+            rsps.add(
+                responses.GET,
+                "http://192.168.1.100:8889/metrics",
+                body=PARTIAL_METRICS,
+                status=200,
+            )
+            rsps.add(
+                responses.POST,
+                "http://192.168.1.100:8080",
+                json={"jsonrpc": "2.0", "result": "0x123456", "id": 1},
+                status=200,
+            )
+
+            checker = ValidatorHealthChecker(
+                validator=sample_validator_config,
+                timeout=10,
+            )
+
+            health_status, commits, _, _, _ = checker.check(last_block_commits=12345)
+
+            assert health_status.is_healthy is False
+            assert "incomplete" in health_status.message.lower()
+            # Previous baseline is preserved so the next full scrape is compared
+            # against the last known commit count, not treated as a first check.
+            assert commits == 12345
 
     def test_check_handles_connection_failure(self, sample_validator_config):
         """Test that connection failures are handled gracefully"""

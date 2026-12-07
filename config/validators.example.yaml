@@ -1,16 +1,16 @@
 # Monad Validator Monitor - Validator List
 # Each validator can have different port configurations
 #
-# Metrics port note (Monad v0.16.2+): the OTEL collector on 8889 is being
-# retired in favour of metrics published by the node itself on 9143. Keep 8889
-# until Monad Foundation announces the cut-over, then switch metrics_port to
-# 9143 (see "Metrics Port Migration" in the README for the RPC caveat).
+# Metrics port note (Monad v0.16.0+): the node publishes its own metrics on
+# 9143 (enabled by default). MF deprecated the OTEL collector endpoint (mf-2,
+# 19 Oct 2026), so 9143 is the recommended value; 8889 remains a legacy
+# fallback (see "Metrics Port Migration" in the README).
 
 validators:
   - name: "Monad Testnet #1"
     host: "192.168.1.100"           # Validator IP
     network: "testnet"              # Network: "testnet" or "mainnet" (for Huginn API)
-    metrics_port: 8889              # Prometheus metrics port (9143 on Monad >= 0.16.2)
+    metrics_port: 9143              # Prometheus metrics port (node-published, Monad >= 0.16.0)
     rpc_port: 8080                  # JSON-RPC port
     node_exporter_port: 9100        # Node exporter (optional)
     validator_secp: "02abc123def456..."  # REQUIRED: secp256k1 public key (66 chars, starts with 02/03)
@@ -29,7 +29,7 @@ validators:
   - name: "Monad Testnet #2"
     host: "10.0.0.50"
     network: "testnet"
-    metrics_port: 8889
+    metrics_port: 9143
     rpc_port: 8080
     node_exporter_port: null        # Set null to disable system metrics
     validator_secp: "02xyz999def111..."  # Required even if disabled (for when re-enabled)

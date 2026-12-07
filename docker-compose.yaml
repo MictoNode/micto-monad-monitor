@@ -11,9 +11,9 @@ services:
       - ./config/validators.yaml:/app/config/validators.yaml:ro
       - monitor-state:/app/state
     ports:
-      - "8181:8181"
-      - "8282:8282"
-      - "8383:8383"
+      - "${HEALTH_PORT:-8181}:${HEALTH_PORT:-8181}"
+      - "${DASHBOARD_PORT:-8282}:${DASHBOARD_PORT:-8282}"
+      - "${API_PORT:-8383}:${API_PORT:-8383}"
     environment:
       - TZ=${TZ:-UTC}
       - PYTHONUNBUFFERED=1
@@ -31,7 +31,17 @@ services:
         max-size: "10m"
         max-file: "3"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8181/health', timeout=5)"]
+      # Follow HEALTH_PORT: the container listens on that port, and the
+      # published mapping above uses the same variable.
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import os
+          import urllib.request
+          port = os.getenv("HEALTH_PORT", "8181")
+          urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=5)
       interval: 30s
       timeout: 10s
       retries: 3

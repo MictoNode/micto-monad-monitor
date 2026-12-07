@@ -1,13 +1,64 @@
 """Tests for the monitor dashboard HTTP server (port 8282)"""
 
 import json
+import logging
+import sys
 import time
 import urllib.request
 
-from monad_monitor.dashboard_server import DashboardServer
+from aiohttp.http_exceptions import BadHttpMessage
+
+from monad_monitor.dashboard_server import (
+    DashboardServer,
+    _DropBadHttpMessageTraceback,
+    _install_aiohttp_log_filter,
+)
 
 DASHBOARD_PORT = 18091
 DASHBOARD_INDEX_PORT = 18092
+
+
+class TestBadRequestLogFilter:
+    """Malformed scanner requests must not dump bare tracebacks."""
+
+    @staticmethod
+    def _record(exc_info):
+        return logging.LogRecord(
+            "aiohttp.server",
+            logging.ERROR,
+            __file__,
+            1,
+            "Error handling request from %s",
+            ("66.132.186.197",),
+            exc_info,
+        )
+
+    def test_drops_bad_http_message(self):
+        exc = BadHttpMessage("Pause on PRI/Upgrade")
+        record = self._record((BadHttpMessage, exc, None))
+
+        assert _DropBadHttpMessageTraceback().filter(record) is False
+
+    def test_keeps_real_handler_error(self):
+        try:
+            raise RuntimeError("boom")
+        except RuntimeError:
+            exc_info = sys.exc_info()
+        record = self._record(exc_info)
+
+        assert _DropBadHttpMessageTraceback().filter(record) is True
+
+    def test_install_is_idempotent(self):
+        aiohttp_logger = logging.getLogger("aiohttp.server")
+
+        _install_aiohttp_log_filter()
+        _install_aiohttp_log_filter()
+
+        installed = [
+            f for f in aiohttp_logger.filters
+            if isinstance(f, _DropBadHttpMessageTraceback)
+        ]
+        assert len(installed) == 1
 
 
 class TestDashboardServerHealth:

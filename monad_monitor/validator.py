@@ -125,20 +125,38 @@ class ValidatorHealthChecker:
 
         # Check if node is producing blocks
         current_commits = metrics.get("block_commits")
-        if current_commits is not None and last_block_commits is not None:
-            if current_commits == last_block_commits:
-                return HealthStatus(
-                    is_healthy=False,
-                    message="Node stopped producing blocks!",
-                    metrics=metrics,
-                    block_height=metrics.get("block_height"),
-                    peers=metrics.get("peers"),
-                    rpc_healthy=rpc_healthy,
-                    warnings=warnings,
-                    criticals=[],
-                    is_active_validator=is_active_validator,
-                    huginn_data=huginn_data,
-                ), current_commits, last_execution_lagging, current_ts_validation_fail, False
+        if current_commits is None:
+            # A partial scrape (typically while node services restart) can return
+            # peers/height while omitting the cumulative commit counter. Without
+            # the counter we cannot prove block production, so do not report a
+            # green "In-sync" line (the 2026-12-06 outage produced
+            # "In-sync · Height: N/A · Peers: 2.0" this way). Keep the previous
+            # baseline so the next full scrape is still compared correctly.
+            return HealthStatus(
+                is_healthy=False,
+                message="Metrics incomplete: block commits unavailable",
+                metrics=metrics,
+                block_height=metrics.get("block_height"),
+                peers=metrics.get("peers"),
+                rpc_healthy=rpc_healthy,
+                warnings=warnings,
+                criticals=[],
+                is_active_validator=is_active_validator,
+                huginn_data=huginn_data,
+            ), last_block_commits, last_execution_lagging, current_ts_validation_fail, False
+        if last_block_commits is not None and current_commits == last_block_commits:
+            return HealthStatus(
+                is_healthy=False,
+                message="Node stopped producing blocks!",
+                metrics=metrics,
+                block_height=metrics.get("block_height"),
+                peers=metrics.get("peers"),
+                rpc_healthy=rpc_healthy,
+                warnings=warnings,
+                criticals=[],
+                is_active_validator=is_active_validator,
+                huginn_data=huginn_data,
+            ), current_commits, last_execution_lagging, current_ts_validation_fail, False
 
         # Check execution lagging - only alert if INCREASING
         current_execution_lagging = metrics.get("execution_lagging")

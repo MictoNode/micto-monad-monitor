@@ -278,10 +278,12 @@ TEMP_FILE=$(mktemp "${OUTPUT_DIR}/.monad_triedb.prom.XXXXXX")
 
 } > "$TEMP_FILE"
 
+# Fix permissions before the atomic move: node-exporter (running as nobody/65534)
+# can scrape at any moment, and a chmod after mv leaves a window where the new
+# file is still root-only (600) -> sporadic "permission denied" textfile errors.
+chmod 644 "$TEMP_FILE"
+
 # Atomic move to final location
 mv "$TEMP_FILE" "$OUTPUT_FILE"
-
-# Fix permissions so node-exporter (running as nobody/65534) can read the file
-chmod 644 "$OUTPUT_FILE"
 
 echo "$(date '+%Y-%m-%d %H:%M:%S') - TrieDB metrics collected: ${USED_PERCENT}% used (${USED_BYTES}/${CAPACITY_BYTES} bytes) | NVMe SMART collected"

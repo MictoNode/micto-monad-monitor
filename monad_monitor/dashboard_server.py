@@ -6,15 +6,43 @@ Runs on port 8282 (separate from health_server on 8181).
 
 import asyncio
 import json
+import logging
 import threading
 import time
 from pathlib import Path
 from typing import Dict, Any, Optional
 
 from aiohttp import web
+from aiohttp.http_exceptions import BadHttpMessage
 
 from .health_server import DEFAULT_STALENESS_THRESHOLD_SECONDS, freshness_state
 from .version_check import detect_version
+
+
+class _DropBadHttpMessageTraceback(logging.Filter):
+    """Drop aiohttp ERROR records for malformed client requests.
+
+    Scanners that speak HTTP/2 or send garbage make aiohttp raise BadHttpMessage
+    (e.g. "Pause on PRI/Upgrade"). The ``aiohttp.server`` logger has no handler
+    of its own, so the record reaches ``logging.lastResort`` and prints a bare
+    traceback. Those requests never reach our handlers; real handler/server
+    errors keep their traceback.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if not record.exc_info:
+            return True
+        return not isinstance(record.exc_info[1], BadHttpMessage)
+
+
+def _install_aiohttp_log_filter() -> None:
+    """Install the malformed-request filter once on the aiohttp server logger."""
+    aiohttp_logger = logging.getLogger("aiohttp.server")
+    if not any(
+        isinstance(existing, _DropBadHttpMessageTraceback)
+        for existing in aiohttp_logger.filters
+    ):
+        aiohttp_logger.addFilter(_DropBadHttpMessageTraceback())
 
 
 class DashboardServer:
@@ -201,6 +229,7 @@ class DashboardServer:
         if self._thread is not None and self._thread.is_alive():
             return  # Already running
 
+        _install_aiohttp_log_filter()
         self._thread = threading.Thread(target=self._run_server, daemon=True)
         self._thread.start()
 

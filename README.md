@@ -136,7 +136,8 @@ Open these ports to your monitor server IP only:
 ```bash
 MONITOR_IP="1.2.3.4"  # <-- Your monitor server IP
 
-sudo ufw allow from $MONITOR_IP to any port 8889 proto tcp  # Prometheus metrics
+sudo ufw allow from $MONITOR_IP to any port 9143 proto tcp  # Monad node metrics (v0.16.0+)
+sudo ufw allow from $MONITOR_IP to any port 8889 proto tcp  # Legacy OTEL collector (pre-v0.16.0)
 sudo ufw allow from $MONITOR_IP to any port 8080 proto tcp  # JSON-RPC
 sudo ufw allow from $MONITOR_IP to any port 9100 proto tcp  # Node exporter (optional)
 ```
@@ -272,7 +273,7 @@ nano .env
 
 > At least one alert channel must be configured.
 > Metrics Dashboard requires both `DASHBOARD_PASSWORD` and `DASHBOARD_JWT_SECRET` to be set.
-> The three port variables are always passed by `docker-compose.yaml`, so they win over the ports in `config.yaml` — change them here, not there. If you change `HEALTH_PORT`, update the compose healthcheck too.
+> The three port variables are wired into `docker-compose.yaml` (published ports, container environment, and the healthcheck), so they win over the ports in `config.yaml` — change them here, not there.
 
 Save: `Ctrl+O`, Exit: `Ctrl+X`
 
@@ -287,7 +288,7 @@ validators:
   - name: "My Validator"
     host: "192.168.1.100"
     network: "testnet"
-    metrics_port: 8889
+    metrics_port: 9143
     rpc_port: 8080
     node_exporter_port: 9100    # Optional - delete if not using
     validator_secp: "02abc123..."  # 66 chars, starts with 02/03
@@ -299,7 +300,7 @@ validators:
 | `name` | **Yes** | Display name |
 | `host` | **Yes** | Validator IP |
 | `network` | **Yes** | `testnet` or `mainnet` |
-| `metrics_port` | **Yes** | 8889; use 9143 on Monad ≥ v0.16.2 (see the metrics-port migration note) |
+| `metrics_port` | **Yes** | 9143 (recommended, Monad ≥ v0.16.0); 8889 is the legacy OTEL collector (see the metrics-port note) |
 | `rpc_port` | **Yes** | Default: 8080 |
 | `node_exporter_port` | No | Delete if not using system metrics |
 | `validator_secp` | **Yes** | 66 chars, starts with 02/03 |
@@ -556,7 +557,7 @@ Leave `DASHBOARD_PASSWORD` and `DASHBOARD_JWT_SECRET` empty (or remove them) to 
        ▼             ▼             ▼
 ┌──────────┐  ┌──────────┐  ┌──────────┐
 │Validator │  │Validator │  │Validator │
-│ :8889    │  │ :8889    │  │ :8889    │
+│ :9143    │  │ :9143    │  │ :9143    │
 │ :8080    │  │ :8080    │  │ :8080    │
 │ :9100    │  │ :9100    │  │ :9100    │
 └──────────┘  └──────────┘  └──────────┘
@@ -574,7 +575,7 @@ Leave `DASHBOARD_PASSWORD` and `DASHBOARD_JWT_SECRET` empty (or remove them) to 
 
 ```bash
 # Test from monitor server:
-curl http://VALIDATOR_IP:8889/metrics
+curl http://VALIDATOR_IP:9143/metrics
 
 # If timeout:
 # 1. Check firewall on validator
@@ -700,7 +701,7 @@ UptimeRobot, an orchestrator) at `/health` and it means what it says:
   "freshness": "ok",                // ok | stale | unknown
   "check_age_seconds": 0.8,         // seconds since the last check
   "uptime_seconds": 3600.5,
-  "version": "v1.8.3",
+  "version": "v1.9.0",
   "validators": { "...": {} },
   "alerts": {                       // per-channel delivery counters
     "telegram": {"sent": 12, "failed": 0, "consecutive_failures": 0},
@@ -804,27 +805,33 @@ After updating, compare your local config files (`config/config.yaml`, `config/v
 
 #### Monad v0.16.2+ — Metrics Port Migration (informational)
 
-Monad is moving validator metrics from **push** (an OTEL collector re-exposing everything on `:8889`) to **pull**:
+Monad moved validator metrics from **push** (an OTEL collector re-exposing everything on `:8889`) to **pull**:
 
-- Since **v0.16.2** the node process itself publishes its metrics on **`:9143/metrics`** — the collector is no longer needed on the node side.
-- Monad Foundation will scrape your endpoint directly once the migration completes; `:8889` (OTEL collector) will be retired.
-- **You do not have to change anything yet.** Keep pushing metrics to MF as you do today, and keep `metrics_port: 8889` until MF announces the cut-over.
-
-**When you switch**, point the validator's `metrics_port` at `9143` in `validators.yaml` and restart the monitor container (Prometheus targets are rewritten at container start):
+- Since **v0.16.0** the node process itself publishes its metrics on **`:9143/metrics`** (enabled by default).
+- Monad Foundation announced the OTEL collector endpoint deprecation (`mf-2`, 19 Oct 2026) and started scraping testnet validators directly on `:9143` (6 Oct 2026). `:8889` is legacy and can carry stale timestamps that Prometheus drops.
+- **Recommended:** set `metrics_port: 9143` in `validators.yaml` and restart the monitor container (Prometheus targets are rewritten at container start).
 
 ```yaml
 validators:
   - name: "Monad Testnet #1"
-    metrics_port: 9143      # node-published metrics (Monad >= 0.16.2)
+    metrics_port: 9143      # node-published metrics (Monad >= 0.16.0)
 ```
 
 **Coverage:** `:9143` serves every metric family the monitor charts, so the switch costs no chart (the RPC charts that needed `:8889` were removed in v1.7.2).
 
-**Firewall:** keep `:8889` and `:9143` reachable **only from your monitor server** — metrics have no reason to be public. When MF switches to pull, add MF's scraper IPs as well.
+**Firewall:** keep `:8889` and `:9143` reachable **only from your monitor server**. For MF's pull scraper, allow its source IP (`84.32.32.227`) to `:9143`; the allow rule must precede any deny.
 
 **What does *not* change:** the TrieDB + NVMe SMART collector script (`scripts/triedb-collector.sh` → node_exporter text-file metrics on `:9100`) stays in use — it carries the fast/slow/free tier breakdown and NVMe wear/temperature.
 
 ### Version-Specific Steps
+
+#### v1.9.0 — node metrics, alert accuracy, healthcheck
+
+- **Recommended `metrics_port: 9143`** — the node publishes its own metrics since Monad v0.16.0. `8889` remains a legacy OTEL fallback, but its payload can carry stale timestamps that Prometheus drops.
+- **Partial metrics are no longer reported as healthy.** If a scrape returns peers/height but not the block-commit counter (typical while node services restart), the check now counts as failed instead of logging `In-sync · Height: N/A`.
+- **Compose healthcheck follows `HEALTH_PORT`**, and the published ports use `HEALTH_PORT` / `DASHBOARD_PORT` / `API_PORT` directly.
+- **aiohttp 3.14.5** plus a filter that drops malformed-request (scanner) tracebacks from `aiohttp.server`.
+- **TrieDB collector:** update `scripts/triedb-collector.sh` on the validator so `chmod 644` runs before the atomic move (prevents sporadic `permission denied` textfile errors).
 
 #### v1.3.0 → v1.4.0
 
@@ -892,7 +899,7 @@ docker compose ps
 ```
 
 **What changes automatically:**
-- Prometheus container starts and scrapes `:8889` and `:9100`
+- Prometheus container starts and scrapes `:9143` and `:9100`
 - Prometheus data stored in Docker volume (`prometheus-data`), 30-day retention
 - Monitor Dashboard (:8282) and Health Server (:8181) unchanged
 
@@ -906,7 +913,7 @@ The metrics dashboard no longer carries an **RPC** section (the 5 charts: active
 - The RPC **health check** (`rpc_port: 8080` → `RPC: Healthy / Down` in the card details)
 - Network **TPS** (gmonads) and **tx throughput** (`monad_execution_ledger_num_tx_commits` in the Commit Rate chart)
 
-**No config change required.** Keep `metrics_port: 8889` until MF announces the cut-over; after that, `9143` works with no chart loss.
+**No chart loss.** `metrics_port: 9143` is the recommended endpoint (Monad >= v0.16.0); `8889` remains a legacy fallback.
 
 ---
 
