@@ -157,6 +157,17 @@ PROMETHEUS_QUERIES = {
     "txpool_drop_sig": 'rate(monad_bft_txpool_pool_drop_invalid_signature{{name="{name}"}}[5m])',
     "txpool_drop_malformed": 'rate(monad_bft_txpool_pool_drop_not_well_formed{{name="{name}"}}[5m])',
     "txpool_drop_not_ready": 'rate(monad_bft_txpool_pool_drop_pool_not_ready{{name="{name}"}}[5m])',
+    # RPC (monad-rpc metrics endpoint, 9144 — its own Prometheus target)
+    "rpc_active": 'sum(monad_rpc_active_requests{{name="{name}"}})',
+    "rpc_exec_p50": 'histogram_quantile(0.50, sum by(le) (rate(monad_rpc_execution_duration_seconds_bucket{{type="total",name="{name}"}}[5m])))',
+    "rpc_exec_p95": 'histogram_quantile(0.95, sum by(le) (rate(monad_rpc_execution_duration_seconds_bucket{{type="total",name="{name}"}}[5m])))',
+    "rpc_exec_p99": 'histogram_quantile(0.99, sum by(le) (rate(monad_rpc_execution_duration_seconds_bucket{{type="total",name="{name}"}}[5m])))',
+    "rpc_call_rate": 'sum by(main) (rate(monad_rpc_execution_duration_seconds_count{{type="total",name="{name}"}}[5m]))',
+    "rpc_wait_p50": 'histogram_quantile(0.50, sum by(le) (rate(monad_rpc_execution_duration_seconds_bucket{{type="wait",name="{name}"}}[5m])))',
+    "rpc_wait_p95": 'histogram_quantile(0.95, sum by(le) (rate(monad_rpc_execution_duration_seconds_bucket{{type="wait",name="{name}"}}[5m])))',
+    "rpc_wait_p99": 'histogram_quantile(0.99, sum by(le) (rate(monad_rpc_execution_duration_seconds_bucket{{type="wait",name="{name}"}}[5m])))',
+    "rpc_methods_latency": 'histogram_quantile(0.99, sum by(le,main) (rate(monad_rpc_execution_duration_seconds_bucket{{type="total",name="{name}"}}[5m])))',
+    "rpc_http_p99": 'histogram_quantile(0.99, sum by(le) (rate(monad_rpc_request_duration_seconds_bucket{{name="{name}"}}[5m])))',
     # Host — CPU
     "cpu_user": 'sum by(mode) (rate(node_cpu_seconds_total{{mode="user",name="{name}"}}[5m])) / on() group_left count(count by(cpu)(node_cpu_seconds_total{{name="{name}"}}))',
     "cpu_system": 'sum by(mode) (rate(node_cpu_seconds_total{{mode="system",name="{name}"}}[5m])) / on() group_left count(count by(cpu)(node_cpu_seconds_total{{name="{name}"}}))',
@@ -189,7 +200,9 @@ PROMETHEUS_QUERIES = {
 }
 
 OVERVIEW_QUERIES = {
-    "node_status": 'min(up{{name="{name}"}})',
+    # Scoped to the bft target: with rpc_metrics_port/node_exporter targets a
+    # bare name filter would include their `up` and report a false outage.
+    "node_status": 'min(up{{name="{name}", job="monad_validators"}})',
     "block_height": 'monad_execution_ledger_block_num{{name="{name}"}}',
     "peers": 'monad_peer_disc_num_peers{{name="{name}"}}',
     "syncing": 'monad_statesync_syncing{{name="{name}"}}',

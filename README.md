@@ -13,7 +13,7 @@
 
 ## What's New
 
-- **Metrics Dashboard** - 26 Prometheus charts across 6 sections at `http://your-server:8383`
+- **Metrics Dashboard** - 32 Prometheus charts across 7 sections at `http://your-server:8383`
 - **Monitor Dashboard** - Real-time validator status at `http://your-server:8282`
 - **Time range selector** - 1m, 5m, 30m, 1h, 24h, 1w, 1mo per chart section
 - **Multi-source validation** - Huginn status with gmonads as the deciding source when the two disagree
@@ -136,8 +136,8 @@ Open these ports to your monitor server IP only:
 ```bash
 MONITOR_IP="1.2.3.4"  # <-- Your monitor server IP
 
-sudo ufw allow from $MONITOR_IP to any port 9143 proto tcp  # Monad node metrics (v0.16.0+)
-sudo ufw allow from $MONITOR_IP to any port 8889 proto tcp  # Legacy OTEL collector (pre-v0.16.0)
+sudo ufw allow from $MONITOR_IP to any port 9143 proto tcp  # monad-bft metrics (v0.16.0+)
+sudo ufw allow from $MONITOR_IP to any port 9144 proto tcp  # monad-rpc metrics (only if rpc_metrics_port is set)
 sudo ufw allow from $MONITOR_IP to any port 8080 proto tcp  # JSON-RPC
 sudo ufw allow from $MONITOR_IP to any port 9100 proto tcp  # Node exporter (optional)
 ```
@@ -290,6 +290,7 @@ validators:
     network: "testnet"
     metrics_port: 9143
     rpc_port: 8080
+    rpc_metrics_port: 9144      # Optional - monad-rpc metrics endpoint
     node_exporter_port: 9100    # Optional - delete if not using
     validator_secp: "02abc123..."  # 66 chars, starts with 02/03
     enabled: true
@@ -300,7 +301,8 @@ validators:
 | `name` | **Yes** | Display name |
 | `host` | **Yes** | Validator IP |
 | `network` | **Yes** | `testnet` or `mainnet` |
-| `metrics_port` | **Yes** | 9143 (recommended, Monad ≥ v0.16.0); 8889 is the legacy OTEL collector (see the metrics-port note) |
+| `metrics_port` | **Yes** | 9143 — monad-bft metrics, published by the node since v0.16.0 (`8889`/otelcol was decommissioned, mf-18) |
+| `rpc_metrics_port` | No | 9144 — monad-rpc metrics; enables the RPC chart section |
 | `rpc_port` | **Yes** | Default: 8080 |
 | `node_exporter_port` | No | Delete if not using system metrics |
 | `validator_secp` | **Yes** | 66 chars, starts with 02/03 |
@@ -454,7 +456,7 @@ Production-grade metrics dashboard with Prometheus time-series charts at `http:/
 
 ### Overview
 
-After login, the dashboard shows **9 stat boxes** and **26 time-series charts** across **6 collapsible sections**:
+After login, the dashboard shows **9 stat boxes** and **32 time-series charts** across **7 collapsible sections**:
 
 | Stat Box | Description |
 |----------|-------------|
@@ -476,6 +478,7 @@ After login, the dashboard shows **9 stat boxes** and **26 time-series charts** 
 | **Peer & Network** | 3 | Connected peers, network I/O per interface |
 | **Raptorcast** | 4 | Decoding rate, cache hit ratio, queue depth, insertions |
 | **Txpool** | 3 | Pending/queued transactions, gas pricing |
+| **RPC** | 6 | Active requests, execution/wait/HTTP latency, call rate, per-method p99 (`:9144`, needs `rpc_metrics_port`) |
 | **Host** | 8 | CPU, memory, load, disk I/O, filesystem usage, NVMe temperature & wear level |
 | **TrieDB** | 1 | Fast/slow/free tier distribution |
 
@@ -558,6 +561,7 @@ Leave `DASHBOARD_PASSWORD` and `DASHBOARD_JWT_SECRET` empty (or remove them) to 
 ┌──────────┐  ┌──────────┐  ┌──────────┐
 │Validator │  │Validator │  │Validator │
 │ :9143    │  │ :9143    │  │ :9143    │
+│ :9144    │  │ :9144    │  │ :9144    │
 │ :8080    │  │ :8080    │  │ :8080    │
 │ :9100    │  │ :9100    │  │ :9100    │
 └──────────┘  └──────────┘  └──────────┘
@@ -830,27 +834,38 @@ After updating, compare your local config files (`config/config.yaml`, `config/v
 
 > **Note:** When building from source, the new-version notification uses `MONITOR_VERSION`, which defaults to `0.0.0`. Unless you bake your real version in (e.g. `docker compose build --build-arg MONITOR_VERSION=1.4.9`), any published release will be reported as new. Pre-built GHCR images already carry the correct version.
 
-#### Monad v0.16.2+ — Metrics Port Migration (informational)
+#### Monad metrics ports — otelcol decommissioned (mf-18, 8 Dec 2026)
 
-Monad moved validator metrics from **push** (an OTEL collector re-exposing everything on `:8889`) to **pull**:
+Monad moved validator metrics from **push** (an OTEL collector re-exposing everything on `:8889`) to **pull**, and the collector is now gone for good:
 
-- Since **v0.16.0** the node process itself publishes its metrics on **`:9143/metrics`** (enabled by default).
-- Monad Foundation announced the OTEL collector endpoint deprecation (`mf-2`, 19 Oct 2026) and started scraping testnet validators directly on `:9143` (6 Oct 2026). `:8889` is legacy and can carry stale timestamps that Prometheus drops.
-- **Recommended:** set `metrics_port: 9143` in `validators.yaml` and restart the monitor container (Prometheus targets are rewritten at container start).
+- **`:9143`** — monad-bft metrics (the node's own endpoint, enabled by default since v0.16.0).
+- **`:9144`** — monad-rpc metrics. Optional here: set `rpc_metrics_port` to chart the RPC section.
+- **`:9145`** — monad-archiver metrics (archive nodes only; not charted by the monitor).
+- **`:8888` / `:8889`** — removed with otelcol. Old rules for them are dead weight.
+
+**Recommended:** `metrics_port: 9143` in `validators.yaml`, plus `rpc_metrics_port: 9144` if the node runs monad-rpc; restart the monitor container (Prometheus targets are rewritten at container start).
 
 ```yaml
 validators:
   - name: "Monad Testnet #1"
-    metrics_port: 9143      # node-published metrics (Monad >= 0.16.0)
+    metrics_port: 9143          # monad-bft metrics (Monad >= 0.16.0)
+    rpc_metrics_port: 9144      # monad-rpc metrics (optional, RPC chart section)
 ```
 
-**Coverage:** `:9143` serves every metric family the monitor charts, so the switch costs no chart (the RPC charts that needed `:8889` were removed in v1.7.2).
+**Coverage:** `:9143` serves every non-RPC metric family the monitor charts; RPC charts read `:9144`, and without `rpc_metrics_port` that section simply shows "no data".
 
-**Firewall:** keep `:8889` and `:9143` reachable **only from your monitor server**. For MF's pull scraper, allow its source IP (`84.32.32.227`) to `:9143`; the allow rule must precede any deny.
+**Firewall:** keep `:9143`/`:9144` reachable **only from your monitor server**. For MF's scraper, allow its source IP (`84.32.32.227`) to `:9143`; the allow rule must precede any deny.
 
 **What does *not* change:** the TrieDB + NVMe SMART collector script (`scripts/triedb-collector.sh` → node_exporter text-file metrics on `:9100`) stays in use — it carries the fast/slow/free tier breakdown and NVMe wear/temperature.
 
 ### Version-Specific Steps
+
+#### v1.11.0 — RPC metrics (`:9144`) back, otelcol references dropped
+
+- **New optional `rpc_metrics_port`** (recommended value `9144`). When set, Prometheus scrapes monad-rpc as a second target (`job=monad_rpc`) and the metrics dashboard regains its **RPC** section: active requests, execution p50/p95/p99, queue wait p50/p95/p99, inbound HTTP p99, call rate per method, per-method p99.
+- **Node Status no longer false-alarms** when an extra target (RPC, node_exporter) is down: the overview query is scoped to the `monad_validators` job.
+- **otelcol is gone (mf-18, 8 Dec 2026):** `8888`/`8889` firewall rules, `ufw`/`iptables` entries and the `otelcol` package are no longer needed; remove them. The monitor no longer mentions `8889` as a fallback and the default `metrics_port` is `9143`.
+- **No change required** if you don't want RPC charts — leave `rpc_metrics_port` out.
 
 #### v1.10.0 — dashboard resilience
 
@@ -862,7 +877,7 @@ validators:
 
 #### v1.9.0 — node metrics, alert accuracy, healthcheck
 
-- **Recommended `metrics_port: 9143`** — the node publishes its own metrics since Monad v0.16.0. `8889` remains a legacy OTEL fallback, but its payload can carry stale timestamps that Prometheus drops.
+- **Recommended `metrics_port: 9143`** — the node publishes its own metrics since Monad v0.16.0. (`8889` was still accepting connections then; it was decommissioned with otelcol in mf-18.)
 - **Partial metrics are no longer reported as healthy.** If a scrape returns peers/height but not the block-commit counter (typical while node services restart), the check now counts as failed instead of logging `In-sync · Height: N/A`.
 - **Compose healthcheck follows `HEALTH_PORT`**, and the published ports use `HEALTH_PORT` / `DASHBOARD_PORT` / `API_PORT` directly.
 - **aiohttp 3.14.5** plus a filter that drops malformed-request (scanner) tracebacks from `aiohttp.server`.
@@ -873,7 +888,7 @@ validators:
 This update adds the **Metrics Dashboard** (:8383) with Prometheus charts. It's optional — your existing setup continues to work without any config changes.
 
 **New features:**
-- Metrics Dashboard with Prometheus charts (27 at the time - the RPC section was removed in v1.7.2, leaving the 26 charted today)
+- Metrics Dashboard with Prometheus charts (27 at the time; the RPC section was removed in v1.7.2 and restored on `:9144` in v1.11.0)
 - Prometheus container (auto-starts with `docker compose up`)
 - Time range selector per chart section (1m, 5m, 30m, 1h, 24h, 1w, 1mo)
 - Per-method RPC latency charts
@@ -942,13 +957,15 @@ docker compose ps
 
 #### v1.7.2 — RPC metrics section removed
 
+> Superseded by **v1.11.0**: the RPC section is back, now fed by `monad-rpc` on `:9144` (`rpc_metrics_port`).
+
 The metrics dashboard no longer carries an **RPC** section (the 5 charts: active requests, execution duration, call rate per method, wait time, per-method latency).
 
 **Unchanged:**
 - The RPC **health check** (`rpc_port: 8080` → `RPC: Healthy / Down` in the card details)
 - Network **TPS** (gmonads) and **tx throughput** (`monad_execution_ledger_num_tx_commits` in the Commit Rate chart)
 
-**No chart loss.** `metrics_port: 9143` is the recommended endpoint (Monad >= v0.16.0); `8889` remains a legacy fallback.
+**No chart loss.** `metrics_port: 9143` is the recommended endpoint (Monad >= v0.16.0); `8889` was the legacy OTEL fallback until it was decommissioned (mf-18).
 
 ---
 

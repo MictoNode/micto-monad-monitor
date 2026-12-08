@@ -145,10 +145,46 @@ class TestQueries:
         formatted = OVERVIEW_QUERIES["node_status"].format(name="TestVal")
         assert "TestVal" in formatted
 
+    def test_node_status_scoped_to_node_job(self):
+        """node_status must ignore up{} of the rpc/node_exporter targets.
+
+        With rpc_metrics_port set (and node_exporter_port before it) a bare
+        name filter would make min(up{name}) report a false node outage when
+        the extra target is down.
+        """
+        from monad_monitor.api_server import OVERVIEW_QUERIES
+        query = OVERVIEW_QUERIES["node_status"]
+        assert 'job="monad_validators"' in query
+        assert query.startswith("min(up{")
+
+    def test_rpc_section_queries_use_9144_metric_names(self):
+        """RPC section queries match the monad-rpc /metrics families (port 9144)."""
+        from monad_monitor.api_server import PROMETHEUS_QUERIES
+        expected = {
+            "rpc_active": ("monad_rpc_active_requests", "sum("),
+            "rpc_exec_p50": ("monad_rpc_execution_duration_seconds_bucket", 'type="total"'),
+            "rpc_exec_p95": ("monad_rpc_execution_duration_seconds_bucket", 'type="total"'),
+            "rpc_exec_p99": ("monad_rpc_execution_duration_seconds_bucket", 'type="total"'),
+            "rpc_call_rate": ("monad_rpc_execution_duration_seconds_count", "sum by(main)"),
+            "rpc_wait_p50": ("monad_rpc_execution_duration_seconds_bucket", 'type="wait"'),
+            "rpc_wait_p95": ("monad_rpc_execution_duration_seconds_bucket", 'type="wait"'),
+            "rpc_wait_p99": ("monad_rpc_execution_duration_seconds_bucket", 'type="wait"'),
+            "rpc_methods_latency": ("monad_rpc_execution_duration_seconds_bucket", "sum by(le,main)"),
+            "rpc_http_p99": ("monad_rpc_request_duration_seconds_bucket", "histogram_quantile"),
+        }
+        for key, (metric, fragment) in expected.items():
+            assert key in PROMETHEUS_QUERIES, f"{key} missing from PROMETHEUS_QUERIES"
+            query = PROMETHEUS_QUERIES[key]
+            assert metric in query, f"{key} must query {metric}"
+            assert fragment in query, f"{key} must contain {fragment}"
+            formatted = query.format(name="TestVal")
+            assert "{name}" not in formatted
+            assert "TestVal" in formatted
+
     def test_prometheus_queries_count(self):
         """PROMETHEUS_QUERIES has expanded to cover all Grafana panels."""
         from monad_monitor.api_server import PROMETHEUS_QUERIES
-        assert len(PROMETHEUS_QUERIES) >= 71, f"Expected >=71 queries, got {len(PROMETHEUS_QUERIES)}"
+        assert len(PROMETHEUS_QUERIES) >= 81, f"Expected >=81 queries, got {len(PROMETHEUS_QUERIES)}"
 
     def test_tc_ratio_query_exists(self):
         """tc_ratio compound query exists with clamp_min protection."""

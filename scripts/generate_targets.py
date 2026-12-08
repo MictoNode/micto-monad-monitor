@@ -26,7 +26,8 @@ def generate_targets(validators_path: str, output_dir: str) -> None:
 
         name = v["name"]
         host = v["host"]
-        metrics_port = v.get("metrics_port", 8889)
+        metrics_port = v.get("metrics_port", 9143)
+        rpc_metrics_port = v.get("rpc_metrics_port")
         node_exporter_port = v.get("node_exporter_port")
         network = v.get("network", "testnet")
 
@@ -38,6 +39,18 @@ def generate_targets(validators_path: str, output_dir: str) -> None:
                 "network": network,
             }
         })
+
+        # monad-rpc metrics (optional, 9144): its own job so `up{name=...}`
+        # for the node target stays independent of the RPC listener.
+        if rpc_metrics_port:
+            targets.append({
+                "targets": [f"{host}:{rpc_metrics_port}"],
+                "labels": {
+                    "name": name,
+                    "network": network,
+                    "job": "monad_rpc",
+                }
+            })
 
         # Node exporter metrics (optional)
         if node_exporter_port:

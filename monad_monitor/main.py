@@ -340,7 +340,7 @@ def main():
                 "name": vc.name,
                 "host": vc.host,
                 "network": getattr(vc, "network", "testnet"),
-                "metrics_port": getattr(vc, "metrics_port", 8889),
+                "metrics_port": getattr(vc, "metrics_port", 9143),
                 "node_exporter_port": getattr(vc, "node_exporter_port", None),
             })
         api_server = APIServer(

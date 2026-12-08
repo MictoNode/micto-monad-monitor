@@ -77,6 +77,9 @@ class ValidatorConfig:
     validator_secp: str
     enabled: bool
     network: str = "testnet"  # Network this validator runs on (testnet or mainnet)
+    # Optional monad-rpc metrics endpoint (port 9144 since v0.16.0). When set,
+    # Prometheus scrapes it as a second target for the RPC dashboard section.
+    rpc_metrics_port: Optional[int] = None
 
     @property
     def metrics_url(self) -> str:
@@ -230,9 +233,10 @@ def load_validators() -> List[ValidatorConfig]:
                 ValidatorConfig(
                     name=v["name"],
                     host=v["host"],
-                    metrics_port=v.get("metrics_port", 8889),
+                    metrics_port=v.get("metrics_port", 9143),
                     rpc_port=v.get("rpc_port", 8080),
                     node_exporter_port=v.get("node_exporter_port"),
+                    rpc_metrics_port=v.get("rpc_metrics_port"),
                     validator_secp=v.get("validator_secp", ""),
                     enabled=v.get("enabled", True),
                     network=v.get("network", "testnet"),  # Default to testnet
@@ -266,6 +270,10 @@ def validate_validators(validators: List[ValidatorConfig]) -> None:
             errors.append(f"Validator '{v.name}' has invalid metrics_port: {v.metrics_port}")
         if v.rpc_port and (v.rpc_port < 1 or v.rpc_port > 65535):
             errors.append(f"Validator '{v.name}' has invalid rpc_port: {v.rpc_port}")
+        if v.rpc_metrics_port and (v.rpc_metrics_port < 1 or v.rpc_metrics_port > 65535):
+            errors.append(
+                f"Validator '{v.name}' has invalid rpc_metrics_port: {v.rpc_metrics_port}"
+            )
 
     if errors:
         error_msg = "Validator configuration validation failed:\n" + "\n".join(f"  - {e}" for e in errors)

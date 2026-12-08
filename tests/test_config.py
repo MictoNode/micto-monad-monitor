@@ -171,11 +171,12 @@ validators:
 
         assert len(result) == 1
         validator = result[0]
-        assert validator.metrics_port == 8889  # Default
+        assert validator.metrics_port == 9143  # Default (native node metrics)
         assert validator.rpc_port == 8080  # Default
         assert validator.node_exporter_port is None  # Default
         assert validator.validator_secp == ""  # Default
         assert validator.enabled is True  # Default
+        assert validator.rpc_metrics_port is None  # Default (opt-in)
 
 
 class TestLoadConfig:
@@ -454,6 +455,24 @@ class TestValidateValidators:
         with pytest.raises(ConfigValidationError) as exc_info:
             validate_validators(validators)
         assert "name" in str(exc_info.value)
+
+    def test_validate_validators_invalid_rpc_metrics_port(self):
+        """rpc_metrics_port outside 1-65535 is rejected"""
+        validators = [
+            ValidatorConfig(
+                name="test",
+                host="192.168.1.1",
+                metrics_port=9143,
+                rpc_port=8080,
+                node_exporter_port=None,
+                validator_secp="02abc",
+                enabled=True,
+                rpc_metrics_port=70000,
+            )
+        ]
+        with pytest.raises(ConfigValidationError) as exc_info:
+            validate_validators(validators)
+        assert "rpc_metrics_port" in str(exc_info.value)
 
     def test_validate_validators_missing_host(self):
         """Test validation fails when validator missing host"""

@@ -1,17 +1,19 @@
 # Monad Validator Monitor - Validator List
 # Each validator can have different port configurations
 #
-# Metrics port note (Monad v0.16.0+): the node publishes its own metrics on
-# 9143 (enabled by default). MF deprecated the OTEL collector endpoint (mf-2,
-# 19 Oct 2026), so 9143 is the recommended value; 8889 remains a legacy
-# fallback (see "Metrics Port Migration" in the README).
+# Metrics port note (mf-18, 8 Dec 2026): the OTEL collector (8888/8889) is
+# decommissioned. Monad processes expose Prometheus metrics directly:
+#   9143 = monad-bft metrics   (metrics_port, enabled by default)
+#   9144 = monad-rpc metrics   (rpc_metrics_port, optional)
+#   9145 = monad-archiver metrics (archive nodes only, not charted)
 
 validators:
   - name: "Monad Testnet #1"
     host: "192.168.1.100"           # Validator IP
     network: "testnet"              # Network: "testnet" or "mainnet" (for Huginn API)
-    metrics_port: 9143              # Prometheus metrics port (node-published, Monad >= 0.16.0)
+    metrics_port: 9143              # monad-bft metrics (node-published, Monad >= 0.16.0)
     rpc_port: 8080                  # JSON-RPC port
+    rpc_metrics_port: 9144          # monad-rpc metrics (optional; enables the RPC chart section)
     node_exporter_port: 9100        # Node exporter (optional)
     validator_secp: "02abc123def456..."  # REQUIRED: secp256k1 public key (66 chars, starts with 02/03)
     enabled: true
@@ -19,7 +21,7 @@ validators:
   - name: "Monad Mainnet #1"
     host: "192.168.1.101"
     network: "mainnet"
-    metrics_port: 18889             # Different port example
+    metrics_port: 19143             # Different port example
     rpc_port: 18080
     node_exporter_port: 19100
     validator_secp: "03def789abc012..."  # REQUIRED: secp256k1 public key (66 chars, starts with 02/03)
@@ -31,6 +33,7 @@ validators:
     network: "testnet"
     metrics_port: 9143
     rpc_port: 8080
+    rpc_metrics_port: 9144
     node_exporter_port: null        # Set null to disable system metrics
     validator_secp: "02xyz999def111..."  # Required even if disabled (for when re-enabled)
     enabled: false
